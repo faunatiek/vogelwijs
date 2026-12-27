@@ -147,6 +147,20 @@ button { font: 700 1rem var(--font-body); cursor: pointer; color: var(--ink); ba
 .tile-mine { background: var(--teal); }
 .tile-duo { background: var(--orange); }
 .tile-fout { background: var(--yellow); }
+.tile-sort { background: var(--blue); grid-column: 1 / -1; }
+.sortcard { position: relative; background: var(--lv); padding: 10px; border: 2.5px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; z-index: 2; }
+.sortcard img { width: 100%; aspect-ratio: 3 / 2; max-height: 34vh; object-fit: cover; display: block; pointer-events: none; -webkit-user-drag: none; }
+.sortcard.drag { cursor: grabbing; transition: none; box-shadow: 10px 10px 0 var(--ink); }
+.sortcard.back { transition: transform .2s; }
+.sortcard.gone { transition: transform .25s, opacity .25s; opacity: 0; }
+.sorthint { font-weight: 600; margin-top: -8px; }
+.bins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.bins button { display: grid; align-content: start; gap: 6px; min-height: 110px; padding: 10px 6px; text-align: center; font-family: var(--font-display); font-weight: 900; text-transform: uppercase; font-size: 1.1rem; line-height: 1; box-shadow: 4px 4px 0 var(--ink); }
+.bins button.hover { background: var(--yellow); transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+.bins button.ok { background: var(--green); }
+.bins button.no { background: var(--pink); }
+.bins .thumbs { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+.bins .thumbs img { width: 26px; height: 26px; object-fit: cover; border: 1.5px solid var(--ink); }
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .duo button { padding: 0; display: grid; text-align: center; background: var(--lv); box-shadow: 4px 4px 0 var(--ink); overflow: hidden; }
 .duo button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
@@ -803,6 +817,7 @@ function viewHome() {
         <button class="tile tile-mine" id="seenq" ${nSeen < 4 ? "disabled" : ""}><span class="tk">Quiz</span><strong>Mijn vogels</strong><b class="tn">${nSeen}</b><span class="ts">${nSeen < 4 ? "leer er eerst 4 in het leerpad" : "soorten die je al hebt geleerd"}</span></button>
         <button class="tile tile-duo" id="duo"><span class="tk">Spel</span><strong>Dubbel&shy;gangers</strong><b class="tn">${duoPairs().length}</b><span class="ts">paren die op elkaar lijken</span></button>
         <button class="tile tile-fout" id="fout" ${nFout < 3 ? "disabled" : ""}><span class="tk">Quiz</span><strong>Fouten&shy;ronde</strong><b class="tn">${nFout}</b><span class="ts">${nFout < 3 ? "nog te weinig fouten om te oefenen" : "vogels die je vaak mist"}</span></button>
+        <button class="tile tile-sort" id="sort"><span class="tk">Spel</span><strong>Sorteren</strong><span class="ts">Sleep elke vogel naar zijn groep: eend, roofvogel, steltloper…</span></button>
       </div>
     </section>
     ${Object.keys(progress).length && Date.now() > store.get("vw:letop:v1", 0) ? `<section class="letop" id="letop"><b>Let op:</b> je voortgang staat alleen in deze browser. Wis je je browsergeschiedenis, dan ben je alles kwijt. <div class="letoprow"><a class="btnlink" href="#gids">Back-up maken</a> <button id="letopok">Begrepen</button></div></section>` : ""}
@@ -837,6 +852,7 @@ function viewHome() {
   document.getElementById("seenq").onclick = () => startSession("seen");
   document.getElementById("duo").onclick = () => startDuo();
   document.getElementById("fout").onclick = () => startSession("fout");
+  document.getElementById("sort").onclick = () => startSort();
   document.getElementById("earlier").onchange = e => { withEarlier = e.target.checked; store.set("vw:earlier:v1", withEarlier); };
   app.querySelectorAll("[data-snd]").forEach(b => b.onclick = () => { soundOn = b.dataset.snd === "1"; store.set("vw:sound:v2", soundOn); viewHome(); });
   app.querySelectorAll("[data-level]").forEach(b => b.onclick = () => startSession(+b.dataset.level));
@@ -1324,6 +1340,108 @@ function viewDuoDone() {
   duo = null;
 }
 
+// ---------- Sorteren: sleep (of tik) elke vogel naar zijn groep ----------
+const GROEPEN = {
+  eend: ["Eenden en ganzen", "Anas Cygnus Anser Branta Alopochen Aythya Mareca Tadorna Spatula Netta Somateria Melanitta Bucephala Mergus Mergellus Clangula"],
+  fuut: ["Futen en duikers", "Podiceps Tachybaptus Gavia Podilymbus"],
+  roof: ["Roofvogels", "Buteo Falco Accipiter Pernis Circus Haliaeetus Pandion Milvus Gyps Circaetus Hieraaetus Elanus"],
+  uil: ["Uilen", "Tyto Athene Strix Asio Bubo"],
+  stelt: ["Steltlopers", "Vanellus Limosa Tringa Haematopus Numenius Calidris Gallinago Scolopax Recurvirostra Charadrius Pluvialis Arenaria Actitis Lymnocryptes Burhinus Phalaropus Himantopus"],
+  meeuw: ["Meeuwen en sterns", "Chroicocephalus Larus Chlidonias Thalasseus Sterna Sternula Rissa Ichthyaetus Hydrocoloeus Pagophila Rhodostethia"],
+  reiger: ["Reigers en ooievaars", "Ardea Botaurus Ixobrychus Egretta Nycticorax Platalea Ciconia"],
+  zee: ["Zeevogels", "Morus Fulmarus Uria Alca Fratercula Alle Ardenna Stercorarius"],
+  specht: ["Spechten", "Dendrocopos Picus Dryocopus Dryobates Dendrocoptes Jynx"],
+  kraai: ["Kraaien", "Pica Coloeus Corvus Garrulus Nucifraga"],
+  duif: ["Duiven", "Columba Streptopelia"],
+  zwaluw: ["Zwaluwen", "Apus Hirundo Delichon Riparia Tachymarptis Cecropis"],
+  mees: ["Mezen", "Parus Cyanistes Lophophanes Periparus Poecile Aegithalos"],
+  vink: ["Vinken en gorzen", "Fringilla Chloris Linaria Coccothraustes Pyrrhula Carduelis Spinus Loxia Acanthis Carpodacus Emberiza Plectrophenax Calcarius"],
+  lijster: ["Lijsters", "Turdus Geokichla"],
+  zanger: ["Zangers", "Sylvia Phylloscopus Curruca Acrocephalus Locustella Cettia Hippolais Cisticola"],
+  ral: ["Rallen", "Fulica Gallinula Rallus Porzana Crex"],
+  pieper: ["Piepers en kwikstaarten", "Anthus Motacilla"],
+};
+const GENUS = {}; for (const [g, [, list]] of Object.entries(GROEPEN)) list.split(" ").forEach(x => GENUS[x] = g);
+const groepOf = s => GENUS[s.sci.split(" ")[0]];
+let sorter = null;
+function startSort() {
+  const byGroup = list => { const m = {}; list.forEach(s => { const g = groepOf(s); if (g && hasPhoto(s.id)) (m[g] = m[g] || []).push(s); }); return m; };
+  let m = byGroup(SPECIES.filter(s => isOpen(s.level)));
+  let ok = Object.keys(m).filter(g => m[g].length >= 3);
+  if (ok.length < 3) { m = byGroup(SPECIES); ok = Object.keys(m).filter(g => m[g].length >= 3); }
+  const groups = shuffle(ok).slice(0, 3);
+  const birds = shuffle(groups.flatMap(g => shuffle(m[g]).slice(0, 3)));
+  sorter = { groups, birds, i: 0, right: 0, streak: 0, placed: { [groups[0]]: [], [groups[1]]: [], [groups[2]]: [] } };
+  if (location.hash === "#sorteer") route(); else location.hash = "#sorteer";
+}
+function viewSort() {
+  setNav("home");
+  if (!sorter) return startSort();
+  if (sorter.i >= sorter.birds.length) return viewSortDone();
+  const s = sorter.birds[sorter.i], ph = pick(MEDIA[s.id].p), want = groepOf(s);
+  app.innerHTML = `<section class="panel" style="--lv:${lvColor(s.level)}">
+    <div class="qtop"><a href="#home">Stoppen</a><div class="segs" aria-hidden="true"><b style="width:${Math.round(sorter.i / sorter.birds.length * 100)}%"></b></div><span>${sorter.i + 1}/${sorter.birds.length}</span><span class="streak">${sorter.streak >= 2 ? `${sorter.streak} op rij` : ""}</span></div>
+    <div class="question">Welke groep?</div>
+    <p class="sorthint">Sleep de foto naar een bak, of tik op de bak.</p>
+    <div class="sortcard" id="card"><img src="${ph[0]}" alt="Welke groep is deze vogel?"></div>
+    <div class="bins">${sorter.groups.map(g => `<button data-g="${g}"><span>${GROEPEN[g][0]}</span><span class="thumbs">${sorter.placed[g].map(x => `<img src="${MEDIA[x.id].p[0][0]}" alt="${x.nl}">`).join("")}</span></button>`).join("")}</div>
+    <div id="fb"></div></section>`;
+  const card = document.getElementById("card"), bins = [...app.querySelectorAll(".bins button")];
+  let busy = false;
+  const br = card.getBoundingClientRect(), base = { left: br.left, top: br.top + scrollY, width: br.width, height: br.height };
+  const drop = bin => {
+    if (busy) return; busy = true;
+    const ok = bin.dataset.g === want, right = bins.find(b => b.dataset.g === want);
+    bins.forEach(b => b.disabled = true);
+    bin.classList.add(ok ? "ok" : "no"); if (!ok) right.classList.add("ok");
+    sorter.placed[want].push(s);
+    right.querySelector(".thumbs").insertAdjacentHTML("beforeend", `<img src="${ph[0]}" alt="${s.nl}">`);
+    const r = right.getBoundingClientRect();
+    card.classList.remove("drag"); card.classList.add(ok ? "gone" : "back");
+    card.style.transform = !ok ? "" : `translate(${r.left + r.width / 2 - base.left - base.width / 2}px, ${r.top + scrollY - base.top - base.height / 2}px) scale(.15)`;
+    if (ok) { sorter.right++; sorter.streak++; addXp(10 + Math.min(sorter.streak, 5) * 2, right); } else sorter.streak = 0;
+    const fb = document.getElementById("fb");
+    if (ok) {
+      fb.innerHTML = `<div class="feedback"><strong>Goed: ${s.nl.toLowerCase()}.</strong></div>`;
+      setTimeout(() => { sorter.i++; viewSort(); }, 1100);
+    } else {
+      fb.innerHTML = `<div style="margin:0 0 14px"><button class="primary big" id="next">Volgende</button></div>
+        <div class="feedback bad"><strong>Nee, een ${s.nl.toLowerCase()}.</strong>
+        <span>Die hoort bij de ${GROEPEN[want][0].toLowerCase()}. ${s.tips[0] && !s.tips[0].startsWith("Let op vorm, kleur") ? s.tips[0] : ""}</span></div>${credit(meta(ph))}`;
+      const nx = document.getElementById("next"); nx.focus({ preventScroll: true }); nx.onclick = () => { sorter.i++; viewSort(); };
+    }
+  };
+  bins.forEach(b => b.onclick = () => drop(b));
+  // Slepen met vinger of muis
+  let sx = 0, sy = 0, dragging = false, over = null;
+  const binAt = (x, y) => bins.find(b => { const r = b.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+  card.addEventListener("pointerdown", e => { if (busy) return; dragging = true; sx = e.clientX; sy = e.clientY; card.setPointerCapture(e.pointerId); card.classList.remove("back"); card.classList.add("drag"); });
+  card.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    card.style.transform = `translate(${e.clientX - sx}px, ${e.clientY - sy}px) scale(.55) rotate(${Math.max(-8, Math.min(8, (e.clientX - sx) / 12))}deg)`;
+    const b = binAt(e.clientX, e.clientY); if (b !== over) { if (over) over.classList.remove("hover"); over = b; if (b) b.classList.add("hover"); }
+  });
+  const end = e => {
+    if (!dragging) return; dragging = false;
+    if (over) over.classList.remove("hover");
+    const b = binAt(e.clientX, e.clientY); over = null;
+    if (b && e.type === "pointerup") drop(b);
+    else { card.classList.remove("drag"); card.classList.add("back"); card.style.transform = ""; }
+  };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+}
+function viewSortDone() {
+  const r = sorter || { right: 0, birds: [] }, n = r.birds.length;
+  if (n) markDay();
+  app.innerHTML = `<section class="panel done" style="--lv:var(--yellow)"><span class="label">Sorteren klaar</span>
+    <div class="score">${r.right}<span>/${n}</span></div>
+    <h2>${r.right === n ? "Alles in de goede bak." : r.right >= n * .6 ? "Goed gesorteerd." : "Groepen leren kost tijd. Nog een keer?"}</h2>
+    <p class="small">Elke ronde krijg je drie andere groepen.</p>
+    <div class="row"><button class="primary big" id="again">Nog een ronde</button><button onclick="location.hash='#home'">Naar het leerpad</button></div></section>`;
+  document.getElementById("again").onclick = () => startSort();
+  sorter = null;
+}
+
 function route() {
   app.style.removeProperty("--lv");
   const h = location.hash.slice(1) || "home";
@@ -1331,6 +1449,7 @@ function route() {
   if (h === "quiz") return viewQuiz();
   if (h === "klaar") return viewDone();
   if (h === "dubbel") return viewDuo();
+  if (h === "sorteer") return viewSort();
   if (h === "gids") return viewGids();
   if (h === "over") return viewOver();
   if (h === "zoek") return viewZoek();
