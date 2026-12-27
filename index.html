@@ -145,6 +145,17 @@ button { font: 700 1rem var(--font-body); cursor: pointer; color: var(--ink); ba
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .tile-mix { background: var(--pink); }
 .tile-mine { background: var(--teal); }
+.tile-duo { background: var(--orange); }
+.tile-fout { background: var(--yellow); }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.duo button { padding: 0; display: grid; text-align: center; background: var(--lv); box-shadow: 4px 4px 0 var(--ink); overflow: hidden; }
+.duo button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+.duo img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-bottom: 2.5px solid var(--ink); }
+.duo .dn { font-family: var(--font-display); font-weight: 900; text-transform: uppercase; font-size: 1.25rem; line-height: 1; padding: 8px 4px; }
+.duo button:disabled { opacity: 1; cursor: default; }
+.duo button.right .dn { background: var(--green); }
+.duo button.wrong .dn { background: var(--pink); text-decoration: line-through; text-decoration-thickness: 2px; }
+.duo-sub { font-weight: 600; margin-top: -8px; }
 .tile:disabled { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); box-shadow: none; opacity: 1; }
 .tile:disabled .tn, .tile:disabled strong { opacity: .45; }
 .seg { display: flex; border: 2.5px solid var(--ink); background: var(--paper); margin: 4px 0 10px; }
@@ -763,6 +774,7 @@ function viewHome() {
   const knownAll = Object.values(progress).filter(c => c.box >= 2).length;
   const newAvail = SPECIES.filter(s => isOpen(s.level) && !isSeen(s.id)).length;
   const nSeen = SPECIES.filter(s => isSeen(s.id)).length;
+  const nFout = foutCards().length;
   const l1 = SPECIES.filter(s => LOOK[s.id] && s.level === 1), hero = l1[Math.floor(Date.now() / DAY + 3) % l1.length];
   const drawn = SPECIES.filter(s => LOOK[s.id]), dayIdx = Math.floor(Date.now() / DAY) % drawn.length, sod = drawn[dayIdx];
   app.innerHTML = `
@@ -789,6 +801,8 @@ function viewHome() {
       <div class="tiles">
         <button class="tile tile-mix" id="mix"><span class="tk">Quiz</span><strong>Hussel&shy;quiz</strong><b class="tn">${SPECIES.length}</b><span class="ts">soorten door elkaar</span></button>
         <button class="tile tile-mine" id="seenq" ${nSeen < 4 ? "disabled" : ""}><span class="tk">Quiz</span><strong>Mijn vogels</strong><b class="tn">${nSeen}</b><span class="ts">${nSeen < 4 ? "leer er eerst 4 in het leerpad" : "soorten die je al hebt geleerd"}</span></button>
+        <button class="tile tile-duo" id="duo"><span class="tk">Spel</span><strong>Dubbel&shy;gangers</strong><b class="tn">${duoPairs().length}</b><span class="ts">paren die op elkaar lijken</span></button>
+        <button class="tile tile-fout" id="fout" ${nFout < 3 ? "disabled" : ""}><span class="tk">Quiz</span><strong>Fouten&shy;ronde</strong><b class="tn">${nFout}</b><span class="ts">${nFout < 3 ? "nog te weinig fouten om te oefenen" : "vogels die je vaak mist"}</span></button>
       </div>
     </section>
     ${Object.keys(progress).length && Date.now() > store.get("vw:letop:v1", 0) ? `<section class="letop" id="letop"><b>Let op:</b> je voortgang staat alleen in deze browser. Wis je je browsergeschiedenis, dan ben je alles kwijt. <div class="letoprow"><a class="btnlink" href="#gids">Back-up maken</a> <button id="letopok">Begrepen</button></div></section>` : ""}
@@ -821,6 +835,8 @@ function viewHome() {
   document.getElementById("mix").onclick = () => startSession("mix");
   const lo = document.getElementById("letopok"); if (lo) lo.onclick = () => { store.set("vw:letop:v1", 9e15); document.getElementById("letop").remove(); };
   document.getElementById("seenq").onclick = () => startSession("seen");
+  document.getElementById("duo").onclick = () => startDuo();
+  document.getElementById("fout").onclick = () => startSession("fout");
   document.getElementById("earlier").onchange = e => { withEarlier = e.target.checked; store.set("vw:earlier:v1", withEarlier); };
   app.querySelectorAll("[data-snd]").forEach(b => b.onclick = () => { soundOn = b.dataset.snd === "1"; store.set("vw:sound:v2", soundOn); viewHome(); });
   app.querySelectorAll("[data-level]").forEach(b => b.onclick = () => startSession(+b.dataset.level));
@@ -836,7 +852,13 @@ let withEarlier = store.get("vw:earlier:v1", false);
 const inLevel = (s, level) => withEarlier ? s.level <= level && isOpen(s.level) : s.level === level;
 // Langere rondes: herhalingen, tot 4 nieuwe soorten, aangevuld tot 15 vragen
 const qMode = s => modesOf(s).length > 1 && Math.random() < .5 ? "geluid" : "foto";
+// Foutenronde: kaarten die je eerder fout had en nog niet weer stevig kent, meest gemiste eerst
+function foutCards() {
+  return Object.entries(progress).filter(([k, c]) => c.wrong > 0 && c.box < 3 && byId[k.split(":")[0]] && (soundOn || !k.endsWith(":geluid")))
+    .sort((a, b) => (b[1].wrong - b[1].right / 2) - (a[1].wrong - a[1].right / 2)).map(([k]) => k);
+}
 function buildQueue(level) {
+  if (level === "fout") return shuffle(foutCards().slice(0, 15)).map(k => { const [id, mode] = k.split(":"); return { type: "q", id, mode }; });
   if (level === "seen") return shuffle(SPECIES.filter(s => isSeen(s.id) && MEDIA[s.id] && (MEDIA[s.id].p || (soundOn && MEDIA[s.id].s)))).map(s => ({ type: "q", id: s.id, mode: qMode(s) }));
   if (level === "mix") return shuffle(SPECIES.filter(s => MEDIA[s.id] && (MEDIA[s.id].p || (soundOn && MEDIA[s.id].s)))).slice(0, 15).map(s => ({ type: "q", id: s.id, mode: qMode(s) }));
   const ROUND = 15, q = [], nq = () => q.filter(x => x.type === "q").length;
@@ -878,8 +900,11 @@ function distractors(s) {
   const lv = session && typeof session.level === "number" ? session.level : 0;
   const learned = SPECIES.filter(x => x.id !== s.id && isSeen(x.id));
   const pool = session && session.level === "seen" && learned.length >= 3 ? learned : SPECIES.filter(x => x.id !== s.id && (lv ? inLevel(x, lv) || x.level === s.level : isOpen(x.level) || x.level === s.level));
-  const same = shuffle(pool.filter(x => x.level === s.level)), other = shuffle(pool.filter(x => x.level !== s.level));
-  return [...same, ...other].slice(0, 3);
+  // Eerst soorten die op deze vogel lijken (uit de steekkaart), dan de rest van het niveau
+  const ids = new Set(pool.map(x => x.id));
+  const look = shuffle(lookalikes(s.id).filter(id => ids.has(id))).slice(0, 2).map(id => byId[id]);
+  const same = shuffle(pool.filter(x => x.level === s.level && !look.includes(x))), other = shuffle(pool.filter(x => x.level !== s.level && !look.includes(x)));
+  return [...look, ...same, ...other].slice(0, 3);
 }
 
 async function viewQuiz() {
@@ -1225,12 +1250,87 @@ function viewOver() {
   };
 }
 
+// ---------- Dubbelgangers: twee soorten die op elkaar lijken, naast elkaar ----------
+// "Lijkt op" uit de steekkaart, in beide richtingen
+const LIJKT = {};
+for (const [id, k] of Object.entries(KAART)) for (const o of k[6]) if (byId[id] && byId[o] && o !== id) { (LIJKT[id] = LIJKT[id] || new Set()).add(o); (LIJKT[o] = LIJKT[o] || new Set()).add(id); }
+const lookalikes = id => [...(LIJKT[id] || [])];
+const hasPhoto = id => !!(MEDIA[id] && MEDIA[id].p && MEDIA[id].p.length);
+let duoStats = store.get("vw:duo:v1", {}); // "a|b" -> {r, w}
+function duoPairs() {
+  const all = [], done = new Set();
+  for (const a of Object.keys(LIJKT)) for (const b of LIJKT[a]) {
+    const key = [a, b].sort().join("|");
+    if (done.has(key) || !hasPhoto(a) || !hasPhoto(b)) continue;
+    done.add(key); all.push(key.split("|"));
+  }
+  const both = all.filter(([a, b]) => isOpen(byId[a].level) && isOpen(byId[b].level));
+  if (both.length >= 8) return both;
+  const one = all.filter(([a, b]) => isOpen(byId[a].level) || isOpen(byId[b].level));
+  return one.length >= 8 ? one : all;
+}
+let duo = null;
+function startDuo() {
+  const ROUND = 10, pairs = shuffle(duoPairs());
+  const missed = pairs.filter(p => { const st = duoStats[p.join("|")]; return st && st.w > st.r; }).slice(0, 3);
+  const queue = [...missed, ...pairs.filter(p => !missed.includes(p))].slice(0, ROUND).map(p => shuffle(p));
+  duo = { queue: shuffle(queue), i: 0, right: 0, total: 0, streak: 0, retried: new Set() };
+  if (location.hash === "#dubbel") route(); else location.hash = "#dubbel";
+}
+function viewDuo() {
+  setNav("home");
+  if (!duo) return startDuo();
+  if (duo.i >= duo.queue.length) return viewDuoDone();
+  const [tid, oid] = duo.queue[duo.i], t = byId[tid], o = byId[oid];
+  const shown = shuffle([t, o]).map(s => ({ s, p: pick(MEDIA[s.id].p) }));
+  app.innerHTML = `<section class="panel" style="--lv:${lvColor(t.level)}">
+    <div class="qtop"><a href="#home">Stoppen</a><div class="segs" aria-hidden="true"><b style="width:${Math.round(duo.i / duo.queue.length * 100)}%"></b></div><span>${duo.i + 1}/${duo.queue.length}</span><span class="streak">${duo.streak >= 2 ? `${duo.streak} op rij` : ""}</span></div>
+    <div class="question">Welke is de ${t.nl.toLowerCase()}?</div>
+    <p class="duo-sub">De andere is een ${o.nl.toLowerCase()}.</p>
+    <div class="duo">${shown.map(x => `<button data-id="${x.s.id}"><img src="${x.p[0]}" alt="Foto van een ${t.nl.toLowerCase()} of ${o.nl.toLowerCase()}"><span class="dn">?</span></button>`).join("")}</div>
+    <div id="fb"></div></section>`;
+  const btns = [...app.querySelectorAll(".duo button")];
+  btns.forEach(btn => btn.onclick = () => {
+    const ok = btn.dataset.id === tid, key = [tid, oid].sort().join("|");
+    btns.forEach(b => { b.disabled = true; b.querySelector(".dn").textContent = byId[b.dataset.id].nl; if (b.dataset.id === tid) b.classList.add("right"); });
+    if (!ok) btn.classList.add("wrong");
+    const st = duoStats[key] || { r: 0, w: 0 }; ok ? st.r++ : st.w++; duoStats[key] = st; store.set("vw:duo:v1", duoStats);
+    duo.total++; if (ok) { duo.right++; duo.streak++; addXp(10 + Math.min(duo.streak, 5) * 2, btn); } else duo.streak = 0;
+    const sk = app.querySelector(".streak"); if (sk) sk.textContent = duo.streak >= 2 ? `${duo.streak} op rij` : "";
+    if (!ok && !duo.retried.has(key)) { duo.retried.add(key); duo.queue.splice(Math.min(duo.i + 4, duo.queue.length), 0, shuffle([tid, oid])); }
+    const tip = s => s.tips[0] && !s.tips[0].startsWith("Let op vorm, kleur") ? s.tips[0] : kortRegel(s);
+    const kt = KAART[tid], ko = KAART[oid];
+    const maat = kt && ko ? (kt[0] === ko[0] ? `Allebei ${kt[0]} cm lang.` : `De ${t.nl.toLowerCase()} is ${kt[0]} cm, de ${o.nl.toLowerCase()} ${ko[0]} cm.`) : "";
+    document.getElementById("fb").innerHTML = `<div style="margin:14px 0"><button class="primary big" id="next">Volgende</button></div>
+      <div class="feedback ${ok ? "" : "bad"}">
+      <strong>${ok ? "Goed gezien." : `Nee, de ${t.nl.toLowerCase()} is de andere.`}</strong>
+      <span class="small">Zo zie je het verschil</span>
+      <ul><li><b>${t.nl}:</b> ${tip(t)}</li><li><b>${o.nl}:</b> ${tip(o)}</li></ul>
+      ${maat ? `<span class="small">${maat} · <a href="#soort-${tid}">steekkaart ${t.nl.toLowerCase()}</a></span>` : ""}</div>
+      ${shown.map(x => credit(meta(x.p))).join("")}`;
+    const nx = document.getElementById("next"); nx.focus({ preventScroll: true });
+    nx.onclick = () => { duo.i++; viewDuo(); };
+  });
+}
+function viewDuoDone() {
+  const r = duo || { right: 0, total: 0 }, pct = r.total ? Math.round(r.right / r.total * 100) : 0;
+  if (r.total) markDay();
+  app.innerHTML = `<section class="panel done" style="--lv:var(--orange)"><span class="label">Dubbelgangers klaar</span>
+    <div class="score">${r.right}<span>/${r.total}</span></div>
+    <h2>${pct >= 80 ? "Scherp. Jij laat je niet foppen." : pct >= 50 ? "Goed op weg. Lijkende soorten zijn het lastigst." : "Dit zijn echte dubbelgangers. Volgende ronde gaat beter."}</h2>
+    <p class="small">Paren die je fout had komen in een volgende ronde vaker terug.</p>
+    <div class="row"><button class="primary big" id="again">Nog een ronde</button><button onclick="location.hash='#home'">Naar het leerpad</button></div></section>`;
+  document.getElementById("again").onclick = () => startDuo();
+  duo = null;
+}
+
 function route() {
   app.style.removeProperty("--lv");
   const h = location.hash.slice(1) || "home";
   window.scrollTo(0, 0);
   if (h === "quiz") return viewQuiz();
   if (h === "klaar") return viewDone();
+  if (h === "dubbel") return viewDuo();
   if (h === "gids") return viewGids();
   if (h === "over") return viewOver();
   if (h === "zoek") return viewZoek();
